@@ -71,6 +71,18 @@ flowchart TB
 
 侧边栏还能看额度。Antigravity 的每周和 5 小时剩余比例取自官方 `agy /usage`；Codex 显示本机最近一次限额快照。两者都有采样时间。
 
+## 可选的 AI Studio 文本顾问
+
+默认关闭。仅当官方 `agy /usage` 返回 Gemini 周额度或 5 小时额度的原始剩余比例精确为 0 时，才会转用 Google Gemini Developer API。额度查询失败、普通 429 或网络错误不会触发；施工模式不会降级为文本顾问。
+
+如需启用，在 `~/.local/share/ai-collab/config.json` 顶层添加以下字段，将模型名替换为你的 Gemini Developer API 账号可用的文本模型：
+
+```json
+"ai_studio_fallback": {"enabled": true, "model": "gemini-3.5-flash-lite"}
+```
+
+在启动桌面应用或调用脚本的环境中提供 `GEMINI_API_KEY`，不要把密钥写入配置、项目或聊天。触发后，本次完整标准输入（包括提供的需求、差异和文件正文）会发送给 Google；API 只处理文本，无法读取文件或使用工具。请求失败直接报告，不重试；将 `enabled` 设为 `false` 即关闭。请使用已领取赠金的结算账号下的付费项目密钥。Google 会优先用有效赠金抵扣符合条件的请求，赠金用完后按项目正常计费。[Google 赠金说明](https://aistudio.google.com/docs/google-ai-plans)
+
 ## 使用边界
 
 - 工具使用你已有的账号和模型额度。请审时，相关需求、代码差异或文件正文会交给对应模型，按项目的数据共享要求选择材料。

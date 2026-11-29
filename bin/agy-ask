@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 import argparse
 import json
+import os
+import re
+import urllib.error
+import urllib.request
 from pathlib import Path
 import shutil
 import subprocess
@@ -64,6 +68,56 @@ if not args.work:
         prompt = '只读审查模式：请只用内置文件阅读工具查看下方已归集的参考文件，禁止修改任何文件、运行终端命令或访问网络。\n\n' + prompt
     else:
         prompt = '材料已全部提供。仅根据下方输入进行审查，禁止调用任何工具、访问文件、运行命令或访问网络。材料不足时说明不足。\n\n' + prompt
+# Only an explicit, fresh Gemini quota of zero authorizes this opt-in route.
+fallback = config.get('ai_studio_fallback', {})
+if fallback.get('enabled') is True and not args.work and role['model'].startswith('gemini-'):
+    try:
+        usage_result = subprocess.run([agy, '-p', '/usage', '--output-format', 'json', '--print-timeout', '15s'],
+                                      capture_output=True, text=True, timeout=20, check=True)
+        usage = json.loads(usage_result.stdout)
+        groups = usage['command']['data']['groups']
+        group = next(g for g in groups if g['name'] == 'Gemini Models')
+        buckets = group['buckets']
+        exhausted = (usage['status'] == 'SUCCESS' and usage['command']['name'] == 'usage'
+                     and any(b.get('id') == 'gemini-' + b.get('window', '')
+                             and b.get('window') in ('weekly', '5h')
+                             and type(b.get('remaining_fraction')) in (int, float)
+                             and b['remaining_fraction'] == 0 for b in buckets))
+    except (OSError, ValueError, KeyError, TypeError, StopIteration, subprocess.SubprocessError):
+        exhausted = False
+    if exhausted:
+        if staged_refs:
+            sys.exit("Gemini 额度耗尽；API 文本模式请将参考正文放入标准输入。")
+        model = fallback.get('model')
+        key = os.environ.get('GEMINI_API_KEY', '')
+        if not isinstance(model, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', model):
+            sys.exit('Gemini 额度耗尽；请配置有效的 ai_studio_fallback.model。')
+        if not key.strip():
+            sys.exit('Gemini 额度耗尽；AI Studio 后备已启用但缺少 GEMINI_API_KEY。')
+        print('Gemini 额度耗尽，使用已启用的 AI Studio 文本顾问（可能产生费用）。', file=sys.stderr)
+        url = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent'
+        body = json.dumps({'contents': [{'parts': [{'text': prompt}]}]}).encode('utf-8')
+        request = urllib.request.Request(url, data=body, headers={'Content-Type': 'application/json', 'x-goog-api-key': key}, method='POST')
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                return None
+        try:
+            with urllib.request.build_opener(NoRedirect).open(request, timeout=timeout) as response:
+                data = json.load(response)
+            candidate = data['candidates'][0]
+            if candidate.get('finishReason') != 'STOP':
+                raise ValueError('模型未正常结束')
+            parts = candidate['content']['parts']
+            answer = ''.join(part['text'] for part in parts if isinstance(part.get('text'), str))
+            if not answer.strip():
+                raise ValueError('模型未返回文本')
+            sys.stdout.write(answer)
+            sys.exit(0)
+        except urllib.error.HTTPError as exc:
+            sys.exit(f'AI Studio 请求失败：HTTP {exc.code}；未重试。')
+        except (urllib.error.URLError, OSError, ValueError, KeyError, IndexError, TypeError):
+            sys.exit('AI Studio 请求失败或响应无效；未重试。')
+
 command = [agy, '--input-format', 'stream-json', '--output-format', 'stream-json',
            '--model', role['model'], '--effort', role['effort'], '--print-timeout', f'{timeout}s']
 message = json.dumps({'event': 'user', 'message': {'role': 'user', 'content': [{'type': 'text', 'text': prompt}]}}, ensure_ascii=False) + '\n'

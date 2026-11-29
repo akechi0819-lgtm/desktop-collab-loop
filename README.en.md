@@ -71,6 +71,18 @@ flowchart TB
 
 The sidebar panel also displays live quota cards. Antigravity's weekly and 5-hour remaining percentages (plus reset times) come from the official `agy /usage` command; Codex displays the latest local rate-limit snapshot. Both include snapshot timestamps, open instantly from local cache, and refresh concurrently on demand.
 
+## Optional AI Studio text advisor
+
+Disabled by default. When enabled, the Google Gemini Developer API is used only if an official `agy /usage` response reports an exact zero remaining fraction for either Gemini's weekly or five-hour quota. A usage lookup failure, generic 429, or network failure does not trigger it, and work mode never becomes a text-only task.
+
+To enable it, add the following top-level field to `~/.local/share/ai-collab/config.json`, replacing the example model with a text model available to your Gemini Developer API account:
+
+```json
+"ai_studio_fallback": {"enabled": true, "model": "gemini-3.5-flash-lite"}
+```
+
+Provide `GEMINI_API_KEY` in the environment launching the desktop application or script; do not put the key in config, project files, or chat. When triggered, the complete standard input, including any requirements, diffs, and supplied file contents, is sent to Google. The API handles text only and cannot read files or use tools. Failures are reported without retry; set `enabled` to `false` to disable it. Use a paid project key linked to the billing account where you redeemed the credits. Google applies eligible promotional credits first and bills the project normally once they run out. [Google credit terms](https://aistudio.google.com/docs/google-ai-plans)
+
 ## Scope & Boundaries
 
 - All runs use your existing accounts and model quotas. During reviews, relevant requirements, diffs, or file contents are sent to the corresponding model—choose materials according to your project's data-sharing policy.
